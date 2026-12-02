@@ -1,11 +1,18 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"sync/atomic"
+
+	"github.com/RobertoDanielRodriguezLopez/Chirpy/internal/database"
+	"github.com/joho/godotenv"
+	_ "github.com/lib/pq"
 )
 
 func healthProbe(w http.ResponseWriter, req *http.Request) {
@@ -16,6 +23,7 @@ func healthProbe(w http.ResponseWriter, req *http.Request) {
 
 type apiConfig struct {
 	fileserverHits atomic.Int32
+	dbQueries      *database.Queries
 }
 
 func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
@@ -69,7 +77,7 @@ func validateChirp(w http.ResponseWriter, req *http.Request) {
 		Valid bool   `json:"valid"`
 	}
 	type returnVals struct {
-		Valid bool `json:"valid"`
+		CleanedBody string `json:"cleaned_body"`
 	}
 	decoder := json.NewDecoder(req.Body)
 	params := parameters{}
@@ -82,11 +90,33 @@ func validateChirp(w http.ResponseWriter, req *http.Request) {
 		respondWithError(w, 400, "Chirp is too long")
 		return
 	}
-	respondWithJSON(w, 200, returnVals{Valid: true})
+	words := strings.Split(params.Body, " ")
+
+	for index, word := range words {
+		lower := strings.ToLower(word)
+		if lower == "kerfuffle" || lower == "sharbert" || lower == "fornax" {
+			words[index] = "****"
+		}
+	}
+
+	joined := strings.Join(words, " ")
+
+	respondWithJSON(w, 200, returnVals{CleanedBody: joined})
+
 }
 
 func main() {
-	apiCfg := apiConfig{}
+	godotenv.Load()
+	dbURL := os.Getenv("DB_URL")
+	db, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	dbQueries := database.New(db)
+	apiCfg := apiConfig{
+		fileserverHits: atomic.Int32{},
+		dbQueries:      dbQueries,
+	}
 	handler := http.StripPrefix("/app/", http.FileServer(http.Dir(".")))
 	mux := http.NewServeMux()
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(handler))
