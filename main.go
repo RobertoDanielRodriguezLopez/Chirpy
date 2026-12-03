@@ -83,41 +83,6 @@ func respondWithJSON(w http.ResponseWriter, code int, payload interface{}) {
 
 }
 
-func validateChirp(w http.ResponseWriter, req *http.Request) {
-	type parameters struct {
-		Body  string `json:"body"`
-		Error int    `json:"error"`
-		Valid bool   `json:"valid"`
-	}
-	type returnVals struct {
-		CleanedBody string `json:"cleaned_body"`
-	}
-	decoder := json.NewDecoder(req.Body)
-	params := parameters{}
-	err := decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, 500, "Something went wrong")
-		return
-	}
-	if len(params.Body) > 140 {
-		respondWithError(w, 400, "Chirp is too long")
-		return
-	}
-	words := strings.Split(params.Body, " ")
-
-	for index, word := range words {
-		lower := strings.ToLower(word)
-		if lower == "kerfuffle" || lower == "sharbert" || lower == "fornax" {
-			words[index] = "****"
-		}
-	}
-
-	joined := strings.Join(words, " ")
-
-	respondWithJSON(w, 200, returnVals{CleanedBody: joined})
-
-}
-
 func (cfg *apiConfig) createUser(w http.ResponseWriter, r *http.Request) {
 	type User struct {
 		ID        uuid.UUID `json:"id"`
@@ -137,8 +102,8 @@ func (cfg *apiConfig) createUser(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, 400, "Something went wrong")
 		return
 	}
-	ctx := r.Context()
-	user, err := cfg.dbQueries.CreateUser(ctx, email.Email)
+
+	user, err := cfg.dbQueries.CreateUser(r.Context(), email.Email)
 	if err != nil {
 		log.Printf("CreateUser failed: %v", err)
 		respondWithError(w, 500, "Server error")
@@ -150,6 +115,63 @@ func (cfg *apiConfig) createUser(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: user.CreatedAt,
 		UpdatedAt: user.UpdatedAt,
 		Email:     user.Email,
+	}
+
+	respondWithJSON(w, 201, out)
+}
+
+func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
+	type Chirp struct {
+		ID        uuid.UUID `json:"id"`
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
+		Body      string    `json:"body"`
+		UserID    uuid.UUID `json:"user_id"`
+	}
+
+	type parameters struct {
+		Body   string    `json:"body"`
+		UserID uuid.UUID `json:"user_id"`
+	}
+
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+	if err != nil {
+		respondWithError(w, 400, "Something went wrong")
+		return
+	}
+
+	if len(params.Body) > 140 {
+		respondWithError(w, 400, "Chirp is too long")
+		return
+	}
+
+	words := strings.Split(params.Body, " ")
+	for index, word := range words {
+		lower := strings.ToLower(word)
+		if lower == "kerfuffle" || lower == "sharbert" || lower == "fornax" {
+			words[index] = "****"
+		}
+	}
+	cleanedBody := strings.Join(words, " ")
+
+	dbChirp, err := cfg.dbQueries.CreateChirp(r.Context(), database.CreateChirpParams{
+		Body:   cleanedBody,
+		UserID: params.UserID,
+	})
+	if err != nil {
+		log.Printf("CreateChirp failed: %v", err)
+		respondWithError(w, 500, "Could not create chirp")
+		return
+	}
+
+	out := Chirp{
+		ID:        dbChirp.ID,
+		CreatedAt: dbChirp.CreatedAt,
+		UpdatedAt: dbChirp.UpdatedAt,
+		Body:      dbChirp.Body,
+		UserID:    dbChirp.UserID,
 	}
 
 	respondWithJSON(w, 201, out)
@@ -174,7 +196,7 @@ func main() {
 	mux.HandleFunc("GET /api/healthz", healthProbe)
 	mux.HandleFunc("GET /admin/metrics", apiCfg.handlerMetrics)
 	mux.HandleFunc("POST /admin/reset", apiCfg.handlerResets)
-	mux.HandleFunc("POST /api/validate_chirp", validateChirp)
+	mux.HandleFunc("POST /api/chirps", apiCfg.createChirp)
 	mux.HandleFunc("POST /api/users", apiCfg.createUser)
 
 	server := &http.Server{
