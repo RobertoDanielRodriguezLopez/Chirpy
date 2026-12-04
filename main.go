@@ -177,6 +177,70 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 	respondWithJSON(w, 201, out)
 }
 
+func (cfg *apiConfig) retrieveChirps(w http.ResponseWriter, r *http.Request) {
+	type Chirp struct {
+		ID        uuid.UUID `json:"id"`
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
+		Body      string    `json:"body"`
+		UserID    uuid.UUID `json:"user_id"`
+	}
+
+	dbChirps, err := cfg.dbQueries.RetrieveChirps(r.Context())
+
+	if err != nil {
+		log.Printf("Retrieve Chip failed: %v", err)
+		respondWithError(w, 500, "Retrieve Chip failed")
+		return
+	}
+
+	out := []Chirp{}
+	for _, chirp := range dbChirps {
+		out = append(out, Chirp{
+			ID:        chirp.ID,
+			CreatedAt: chirp.CreatedAt,
+			UpdatedAt: chirp.UpdatedAt,
+			Body:      chirp.Body,
+			UserID:    chirp.UserID,
+		})
+	}
+
+	respondWithJSON(w, 200, out)
+}
+
+func (cfg *apiConfig) retrieveChirp(w http.ResponseWriter, r *http.Request) {
+	type Chirp struct {
+		ID        uuid.UUID `json:"id"`
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
+		Body      string    `json:"body"`
+		UserID    uuid.UUID `json:"user_id"`
+	}
+
+	chirpID, err := uuid.Parse(r.PathValue("chirpID"))
+	if err != nil {
+		log.Printf("Invalid chirp ID: %v", err)
+		respondWithError(w, 404, "Invalid chirp ID")
+		return
+	}
+	dbChirps, err := cfg.dbQueries.RetrieveChirp(r.Context(), chirpID)
+	if err != nil {
+		log.Printf("Retrieve Chip failed: %v", err)
+		respondWithError(w, 500, "Retrieve Chip failed")
+		return
+	}
+
+	out := Chirp{
+		ID:        dbChirps.ID,
+		CreatedAt: dbChirps.CreatedAt,
+		UpdatedAt: dbChirps.UpdatedAt,
+		Body:      dbChirps.Body,
+		UserID:    dbChirps.UserID,
+	}
+
+	respondWithJSON(w, 200, out)
+}
+
 func main() {
 	godotenv.Load()
 	dbURL := os.Getenv("DB_URL")
@@ -197,6 +261,8 @@ func main() {
 	mux.HandleFunc("GET /admin/metrics", apiCfg.handlerMetrics)
 	mux.HandleFunc("POST /admin/reset", apiCfg.handlerResets)
 	mux.HandleFunc("POST /api/chirps", apiCfg.createChirp)
+	mux.HandleFunc("GET /api/chirps", apiCfg.retrieveChirps)
+	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.retrieveChirp)
 	mux.HandleFunc("POST /api/users", apiCfg.createUser)
 
 	server := &http.Server{
