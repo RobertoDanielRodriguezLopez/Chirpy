@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/RobertoDanielRodriguezLopez/Chirpy/internal/auth"
 	"github.com/RobertoDanielRodriguezLopez/Chirpy/internal/database"
 	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
@@ -91,19 +92,29 @@ func (cfg *apiConfig) createUser(w http.ResponseWriter, r *http.Request) {
 		Email     string    `json:"email"`
 	}
 
-	type mail struct {
-		Email string `json:"email"`
+	type parameters struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
 	}
 
 	decoder := json.NewDecoder(r.Body)
-	email := mail{}
-	err := decoder.Decode(&email)
+	params := parameters{}
+	err := decoder.Decode(&params)
 	if err != nil {
 		respondWithError(w, 400, "Something went wrong")
 		return
 	}
 
-	user, err := cfg.dbQueries.CreateUser(r.Context(), email.Email)
+	password, err := auth.HashPassword(params.Password)
+	if err != nil {
+		respondWithError(w, 500, "Something went wrong")
+		return
+	}
+
+	user, err := cfg.dbQueries.CreateUser(r.Context(), database.CreateUserParams{
+		Email:          params.Email,
+		HashedPassword: password,
+	})
 	if err != nil {
 		log.Printf("CreateUser failed: %v", err)
 		respondWithError(w, 500, "Server error")
@@ -241,6 +252,47 @@ func (cfg *apiConfig) retrieveChirp(w http.ResponseWriter, r *http.Request) {
 	respondWithJSON(w, 200, out)
 }
 
+func (cfg *apiConfig) loginUser(w http.ResponseWriter, r *http.Request) {
+	type User struct {
+		ID        uuid.UUID `json:"id"`
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
+		Email     string    `json:"email"`
+	}
+
+	type parameters struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+	if err != nil {
+		respondWithError(w, 400, "Something went wrong")
+		return
+	}
+
+	user, err := cfg.dbQueries.GetUserByEmail(r.Context(), params.Email)
+	if err != nil {
+		respondWithError(w, 401, "Incorrect email or password")
+		return
+	}
+
+	match, err := auth.CheckPasswordHash(params.Password, user.HashedPassword)
+	if err != nil || match != true {
+		respondWithError(w, 401, "Incorrect email or password")
+		return
+	}
+
+	respondWithJSON(w, 200, User{
+		ID:        user.ID,
+		CreatedAt: user.CreatedAt,
+		UpdatedAt: user.UpdatedAt,
+		Email:     user.Email,
+	})
+}
+
 func main() {
 	godotenv.Load()
 	dbURL := os.Getenv("DB_URL")
@@ -264,6 +316,7 @@ func main() {
 	mux.HandleFunc("GET /api/chirps", apiCfg.retrieveChirps)
 	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.retrieveChirp)
 	mux.HandleFunc("POST /api/users", apiCfg.createUser)
+	mux.HandleFunc("POST /api/login", apiCfg.loginUser)
 
 	server := &http.Server{
 		Addr:    ":8080",
