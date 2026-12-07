@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -45,5 +46,47 @@ func TestJWTWrongSecret(t *testing.T) {
 	_, err = ValidateJWT(token, "my-secret-b")
 	if err == nil {
 		t.Errorf("expected wrong secret to be rejected")
+	}
+}
+
+func TestGetBearerTokenValid(t *testing.T) {
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer abc123")
+
+	token, err := GetBearerToken(headers)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if token != "abc123" {
+		t.Errorf("got %q, want %q", token, "abc123")
+	}
+}
+
+func TestGetBearerTokenMissingHeader(t *testing.T) {
+	headers := http.Header{}
+
+	_, err := GetBearerToken(headers)
+	if err == nil {
+		t.Errorf("expected missing header to return an error")
+	}
+}
+
+func TestGetBearerTokenMissingPrefix(t *testing.T) {
+	headers := http.Header{}
+	headers.Set("Authorization", "Basic abc123")
+
+	_, err := GetBearerToken(headers)
+	if err == nil {
+		t.Errorf("expected missing Bearer prefix to return an error")
+	}
+}
+
+func TestGetBearerTokenEmptyToken(t *testing.T) {
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer ")
+
+	_, err := GetBearerToken(headers)
+	if err == nil {
+		t.Errorf("expected empty token to return an error")
 	}
 }

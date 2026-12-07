@@ -1,6 +1,9 @@
 package auth
 
 import (
+	"fmt"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,4 +60,23 @@ func ValidateJWT(tokenString, tokenSecret string) (uuid.UUID, error) {
 		return uuid.Nil, err
 	}
 	return id, nil
+}
+
+func GetBearerToken(headers http.Header) (string, error) {
+	header := headers.Get("Authorization")
+	if header == "" {
+		return "", fmt.Errorf("missing header")
+	}
+
+	prefix := "Bearer "
+	rest := strings.TrimPrefix(header, prefix)
+	if rest == header {
+		return "", fmt.Errorf("bearer prefix not found")
+	}
+
+	token := strings.TrimSpace(rest)
+	if token == "" {
+		return "", fmt.Errorf("token is missing")
+	}
+	return token, nil
 }
