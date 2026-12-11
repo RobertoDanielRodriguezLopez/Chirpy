@@ -249,7 +249,7 @@ func (cfg *apiConfig) retrieveChirp(w http.ResponseWriter, r *http.Request) {
 	dbChirps, err := cfg.dbQueries.RetrieveChirp(r.Context(), chirpID)
 	if err != nil {
 		log.Printf("Retrieve Chip failed: %v", err)
-		respondWithError(w, 500, "Retrieve Chip failed")
+		respondWithError(w, 404, "Retrieve Chip failed")
 		return
 	}
 
@@ -262,6 +262,46 @@ func (cfg *apiConfig) retrieveChirp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondWithJSON(w, 200, out)
+}
+
+func (cfg *apiConfig) deleteChirp(w http.ResponseWriter, r *http.Request) {
+	token, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, 401, "Unauthorized")
+		return
+	}
+
+	userID, err := auth.ValidateJWT(token, cfg.jwtSecret)
+	if err != nil {
+		respondWithError(w, 401, "Unauthorized")
+		return
+	}
+
+	chirpID, err := uuid.Parse(r.PathValue("chirpID"))
+	if err != nil {
+		log.Printf("Invalid chirp ID: %v", err)
+		respondWithError(w, 404, "Invalid chirp ID")
+		return
+	}
+	dbChirps, err := cfg.dbQueries.RetrieveChirp(r.Context(), chirpID)
+	if err != nil {
+		log.Printf("Retrieve Chip failed: %v", err)
+		respondWithError(w, 404, "Chip not found")
+		return
+	}
+
+	if dbChirps.UserID != userID {
+		respondWithError(w, 403, "ID dont match")
+		return
+	}
+
+	err = cfg.dbQueries.DeleteChirp(r.Context(), chirpID)
+	if err != nil {
+		respondWithError(w, 404, "Not found")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (cfg *apiConfig) loginUser(w http.ResponseWriter, r *http.Request) {
@@ -448,6 +488,7 @@ func main() {
 	mux.HandleFunc("POST /api/chirps", apiCfg.createChirp)
 	mux.HandleFunc("GET /api/chirps", apiCfg.retrieveChirps)
 	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.retrieveChirp)
+	mux.HandleFunc("DELETE /api/chirps/{chirpID}", apiCfg.deleteChirp)
 	mux.HandleFunc("POST /api/users", apiCfg.createUser)
 	mux.HandleFunc("POST /api/login", apiCfg.loginUser)
 	mux.HandleFunc("POST /api/refresh", apiCfg.refreshToken)
