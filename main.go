@@ -31,6 +31,7 @@ type apiConfig struct {
 	dbQueries      *database.Queries
 	platform       string
 	jwtSecret      string
+	polkaSecret    string
 }
 
 func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
@@ -479,9 +480,20 @@ func (cfg *apiConfig) upgradeUser(w http.ResponseWriter, r *http.Request) {
 			UserID uuid.UUID `json:"user_id"`
 		} `json:"data"`
 	}
+	apikey, err := auth.GetAPIKey(r.Header)
+	if err != nil {
+		respondWithError(w, 401, "Something went wrong")
+		return
+	}
+
+	if apikey != cfg.polkaSecret {
+		respondWithError(w, 401, "Something went wrong")
+		return
+	}
+
 	decoder := json.NewDecoder(r.Body)
 	params := parameters{}
-	err := decoder.Decode(&params)
+	err = decoder.Decode(&params)
 	if err != nil {
 		respondWithError(w, 400, "Something went wrong")
 		return
@@ -519,6 +531,7 @@ func main() {
 		dbQueries:      dbQueries,
 		platform:       os.Getenv("PLATFORM"),
 		jwtSecret:      os.Getenv("JWT_SECRET"),
+		polkaSecret:    os.Getenv("POLKA_KEY"),
 	}
 	handler := http.StripPrefix("/app/", http.FileServer(http.Dir(".")))
 	mux := http.NewServeMux()

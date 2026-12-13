@@ -92,3 +92,22 @@ func MakeRefreshToken() string {
 	encoded := hex.EncodeToString(generateToken)
 	return encoded
 }
+
+func GetAPIKey(headers http.Header) (string, error) {
+	header := headers.Get("Authorization")
+	if header == "" {
+		return "", fmt.Errorf("missing header")
+	}
+
+	prefix := "ApiKey "
+	rest := strings.TrimPrefix(header, prefix)
+	if rest == header {
+		return "", fmt.Errorf("api key prefix not found")
+	}
+
+	apikey := strings.TrimSpace(rest)
+	if apikey == "" {
+		return "", fmt.Errorf("token is missing")
+	}
+	return apikey, nil
+}
