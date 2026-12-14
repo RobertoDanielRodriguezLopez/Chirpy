@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -213,12 +214,33 @@ func (cfg *apiConfig) retrieveChirps(w http.ResponseWriter, r *http.Request) {
 		UserID    uuid.UUID `json:"user_id"`
 	}
 
-	dbChirps, err := cfg.dbQueries.RetrieveChirps(r.Context())
+	var dbChirps []database.Chirp
+	var err error
+
+	authorIDString := r.URL.Query().Get("author_id")
+	sortOrder := r.URL.Query().Get("sort")
+
+	if authorIDString != "" {
+		id, err := uuid.Parse(authorIDString)
+		if err != nil {
+			respondWithError(w, 400, "Invalid author ID")
+			return
+		}
+		dbChirps, err = cfg.dbQueries.RetrieveChirpAuthor(r.Context(), id)
+	} else {
+		dbChirps, err = cfg.dbQueries.RetrieveChirps(r.Context())
+	}
 
 	if err != nil {
-		log.Printf("Retrieve Chip failed: %v", err)
-		respondWithError(w, 500, "Retrieve Chip failed")
+		log.Printf("Retrieve Chirps failed: %v", err)
+		respondWithError(w, 500, "Retrieve Chirps failed")
 		return
+	}
+
+	if sortOrder == "desc" {
+		sort.Slice(dbChirps, func(i, j int) bool {
+			return dbChirps[i].CreatedAt.After(dbChirps[j].CreatedAt)
+		})
 	}
 
 	out := []Chirp{}
@@ -231,7 +253,6 @@ func (cfg *apiConfig) retrieveChirps(w http.ResponseWriter, r *http.Request) {
 			UserID:    chirp.UserID,
 		})
 	}
-
 	respondWithJSON(w, 200, out)
 }
 
